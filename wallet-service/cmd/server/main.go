@@ -50,6 +50,7 @@ func main() {
 	{
 		api.GET("/balance", hdl.GetBalance)
 		api.GET("/student", hdl.GetStudent)
+		api.GET("/students", hdl.ListStudents)
 		api.GET("/history", hdl.GetHistory)
 		api.GET("/summary", hdl.GetSummary)
 
@@ -58,6 +59,12 @@ func main() {
 		api.POST("/recharge/online", hdl.OnlineRecharge)
 		api.POST("/deduct", hdl.DeductBalance)
 		api.POST("/webhook/razorpay", hdl.RazorpayWebhook)
+	}
+
+	rfidApi := r.Group("/api/rfid")
+	{
+		rfidApi.POST("/scan", hdl.RfidScan)
+		rfidApi.GET("/last-payment", hdl.GetLastPayment)
 	}
 
 	port := os.Getenv("PORT")

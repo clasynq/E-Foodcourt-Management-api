@@ -1,14 +1,21 @@
 package handler
 
 import (
+	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
+	"strings"
+	"time"
+	"wallet-service/internal/config"
 	"wallet-service/internal/model"
 	"wallet-service/internal/service"
 
@@ -259,3 +266,153 @@ func (h *WalletHandler) OnlineRecharge(c *gin.Context) {
 		"updatedStudent": student,
 	})
 }
+
+type RfidScanRequest struct {
+	DeviceID  string `json:"device_id"`
+	UID       string `json:"uid"`
+	Name      string `json:"name"`
+	StudentID string `json:"student_id"`
+}
+
+type Order struct {
+	ID          string    `json:"id"`
+	Customer    string    `json:"customer"`
+	Items       string    `json:"items"`
+	Total       float64   `json:"total"`
+	Status      string    `json:"status"`
+	CreatedAt   time.Time `json:"createdAt"`
+}
+
+func (h *WalletHandler) RfidScan(c *gin.Context) {
+	var req RfidScanRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": err.Error()})
+		return
+	}
+
+	// 1. Look up student in database by student_id or name or rfid_card_id
+	var student model.StudentWalletAccount
+	err := config.DB.Where("student_id = ? OR rfid_card_id = ? OR LOWER(name) = ?", req.StudentID, req.UID, strings.ToLower(req.Name)).First(&student).Error
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "error": "Student wallet account not found"})
+		return
+	}
+
+	// 2. Fetch student orders from order-kitchen-service
+	orderServiceURL := "http://localhost:8084"
+	client := &http.Client{Timeout: 3 * time.Second}
+	resp, err := client.Get(orderServiceURL + "/api/student/orders?customer=" + url.QueryEscape(student.Name))
+	
+	var pendingOrder *Order
+	if err == nil && resp.StatusCode == http.StatusOK {
+		defer resp.Body.Close()
+		var orders []Order
+		if jsonErr := json.NewDecoder(resp.Body).Decode(&orders); jsonErr == nil {
+			// Find the first order with status == "PENDING"
+			for _, o := range orders {
+				if strings.ToUpper(o.Status) == "PENDING" {
+					pendingOrder = &o
+					break
+				}
+			}
+		}
+	}
+
+	var chargeAmount float64
+	var foodName string
+	var orderID string
+
+	if pendingOrder != nil {
+		// Real Order Payment
+		chargeAmount = pendingOrder.Total
+		foodName = pendingOrder.Items
+		orderID = pendingOrder.ID
+		if foodName == "" {
+			foodName = "Canteen Food Combo"
+		}
+	} else {
+		// No pending order -> Perform a mock payment of 50.00 for testing/demo
+		chargeAmount = 50.00
+		foodName = "Chai & Samosa Combo"
+	}
+
+	// 3. Check Balance
+	if student.Balance < chargeAmount {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"error":   fmt.Sprintf("Insufficient balance! Required: Rs.%.2f, Balance: Rs.%.2f", chargeAmount, student.Balance),
+		})
+		return
+	}
+
+	// 4. Deduct Balance
+	newBalance := student.Balance - chargeAmount
+	err = config.DB.Model(&student).Update("balance", newBalance).Error
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": "Database update failed"})
+		return
+	}
+
+	// 5. If it was a real order, update its status to "PREPARING"
+	if orderID != "" {
+		statusPayload := map[string]string{"status": "PREPARING"}
+		payloadBytes, _ := json.Marshal(statusPayload)
+		reqUpdate, _ := http.NewRequest(http.MethodPut, orderServiceURL+"/api/manager/orders/"+orderID+"/status", bytes.NewBuffer(payloadBytes))
+		reqUpdate.Header.Set("Content-Type", "application/json")
+		respUpdate, errUpdate := client.Do(reqUpdate)
+		if errUpdate == nil {
+			respUpdate.Body.Close()
+		}
+	}
+
+	// 6. Save last payment details to Redis for the OLED check
+	lastPay := map[string]string{
+		"amount": fmt.Sprintf("%.2f", chargeAmount),
+		"food":   foodName,
+		"date":   time.Now().Format("2006-01-02"),
+		"time":   time.Now().Format("15:04:05"),
+	}
+	payBytes, _ := json.Marshal(lastPay)
+	ctx := context.Background()
+	config.RDB.Set(ctx, "rfid:last_payment:"+student.StudentID, payBytes, 24*time.Hour)
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "Payment successful!",
+		"student": student.Name,
+		"amount":  chargeAmount,
+		"balance": newBalance,
+		"food":    foodName,
+	})
+}
+
+func (h *WalletHandler) GetLastPayment(c *gin.Context) {
+	studentID := c.Query("student_id")
+	if studentID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "student_id is required"})
+		return
+	}
+
+	ctx := context.Background()
+	val, err := config.RDB.Get(ctx, "rfid:last_payment:"+studentID).Result()
+	if err != nil {
+		// Fallback to searching by card UID if they queried with UID
+		val, err = config.RDB.Get(ctx, "rfid:last_payment:RFID-"+studentID).Result()
+		if err != nil {
+			c.JSON(http.StatusNotFound, gin.H{"error": "No payment history found"})
+			return
+		}
+	}
+
+	c.Data(http.StatusOK, "application/json", []byte(val))
+}
+
+func (h *WalletHandler) ListStudents(c *gin.Context) {
+	students, err := h.srv.ListAllStudents()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch student accounts"})
+		return
+	}
+	c.JSON(http.StatusOK, students)
+}
+

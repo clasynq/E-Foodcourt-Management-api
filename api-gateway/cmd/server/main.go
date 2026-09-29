@@ -86,7 +86,7 @@ func main() {
 		switch {
 		case strings.HasPrefix(path, "/api/auth"):
 			targetURL = userServiceURL
-		case strings.HasPrefix(path, "/api/wallet"):
+		case strings.HasPrefix(path, "/api/wallet") || strings.HasPrefix(path, "/api/rfid"):
 			targetURL = walletServiceURL
 		case strings.HasPrefix(path, "/api/dining"):
 			targetURL = diningIoTServiceURL

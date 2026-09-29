@@ -4,7 +4,7 @@ VALUES (
     'surajit', 
     's@example.com', 
     '898989',
-    '$2a$10$VGSh5VUNsbppCiRpA.boUOpHVXJLkmSJRqYGKTCSoOrWJuH6VyINS', 
+    '$2a$10$WfJFIh1NcLbZwDZ/RfexOOEflFZtagt.AXrVR32Q1FHj./DBtmn6.', 
     'MANAGER', 
     true,
     NOW()

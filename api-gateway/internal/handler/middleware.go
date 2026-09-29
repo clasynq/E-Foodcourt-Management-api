@@ -69,7 +69,8 @@ func AuthMiddleware() gin.HandlerFunc {
 			path == "/api/wallet/webhook/razorpay" ||
 			path == "/api/staff/login" ||
 			path == "/api/staff/login/initiate" ||
-			path == "/api/staff/login/verify" {
+			path == "/api/staff/login/verify" ||
+			strings.HasPrefix(path, "/api/rfid") {
 			c.Next()
 			return
 		}

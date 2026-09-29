@@ -230,6 +230,10 @@ func (s *WalletService) ProcessOnlineRecharge(studentID string, amount float64, 
 	return student, &record, nil
 }
 
+func (s *WalletService) ListAllStudents() ([]model.StudentWalletAccount, error) {
+	return s.repo.ListAllStudents()
+}
+
 func urlEncode(str string) string {
 	return strings.ReplaceAll(str, " ", "+")
 }

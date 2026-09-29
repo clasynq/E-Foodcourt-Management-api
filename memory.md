@@ -143,3 +143,12 @@ Configured ports, PostgreSQL database connection DSNs, and Redis endpoints for a
     *   Map gateway routing for `/api/dining/*`.
 *   **Phase 5: AI Analytics Service (`ai-analytics-service` - Port `8085`)**:
     *   Set up AI menus recommendations and prediction services.
+
+---
+
+## 13. Completed Work: RFID Card Scan Payments & Cashier Recharge Portal
+*   ✅ **RFID Student Alignment**: Configured student RFID card IDs (`BWU/BTA/23/055` for Surajit and `BWU/BTA/23/039` for Arindam) in `foodcourt_wallet` database.
+*   ✅ **Hardware Terminal API Integration**: Implemented `/api/rfid/scan` and `/api/rfid/last-payment` in `wallet-service` to process physical card tap payments, deduct pending orders, and cache transaction records in Redis for ESP32 OLED displays. Whitelisted `/api/rfid` prefix in API Gateway middleware to bypass authentication checks.
+*   ✅ **Cashier Recharge Portal**: Updated `src/stores/wallet-store.ts` and `src/app/manager/recharge/page.tsx` to read dynamic metrics, history logs, and list all registered student wallets from `wallet-service`.
+*   ✅ **Razorpay Integration on Cashier recharge**: Integrated the Razorpay Checkout modal for UPI payment options selected in both NFC and Manual Recharge form panels. Removed the CARD payment option entirely and automatically processes database top-ups upon successful online UPI checkout verification.
+

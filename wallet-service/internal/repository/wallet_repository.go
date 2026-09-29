@@ -125,3 +125,9 @@ func (r *WalletRepository) GetManualRechargesCount() (int, error) {
 	err := r.db.Model(&model.RechargeRecord{}).Where("method = ? AND status = ?", "manual", "success").Count(&count).Error
 	return int(count), err
 }
+
+func (r *WalletRepository) ListAllStudents() ([]model.StudentWalletAccount, error) {
+	var students []model.StudentWalletAccount
+	err := r.db.Order("name asc").Find(&students).Error
+	return students, err
+}
