@@ -78,32 +78,42 @@ func main() {
 	r.Use(handler.CORSMiddleware())
 	r.Use(handler.AuthMiddleware())
 
+	// Pre-initialize reverse proxies once at startup
+	userServiceProxy := proxy.ReverseProxyHandler(userServiceURL)
+	walletServiceProxy := proxy.ReverseProxyHandler(walletServiceURL)
+	diningIoTServiceProxy := proxy.ReverseProxyHandler(diningIoTServiceURL)
+	orderKitchenServiceProxy := proxy.ReverseProxyHandler(orderKitchenServiceURL)
+	aiAnalyticsServiceProxy := proxy.ReverseProxyHandler(aiAnalyticsServiceURL)
+	userDashboardServiceProxy := proxy.ReverseProxyHandler(userDashboardServiceURL)
+	staffLoginServiceProxy := proxy.ReverseProxyHandler(staffLoginServiceURL)
+	managerDashboardServiceProxy := proxy.ReverseProxyHandler(managerDashboardServiceURL)
+
 	// Dynamic proxy router using prefix matching to resolve path overlap conflicts
 	r.Any("/api/*any", func(c *gin.Context) {
 		path := c.Request.URL.Path
 
-		var targetURL string
+		var handler gin.HandlerFunc
 		switch {
 		case strings.HasPrefix(path, "/api/auth"):
-			targetURL = userServiceURL
+			handler = userServiceProxy
 		case strings.HasPrefix(path, "/api/wallet") || strings.HasPrefix(path, "/api/rfid"):
-			targetURL = walletServiceURL
+			handler = walletServiceProxy
 		case strings.HasPrefix(path, "/api/dining"):
-			targetURL = diningIoTServiceURL
+			handler = diningIoTServiceProxy
 		case strings.HasPrefix(path, "/api/student/dashboard"):
-			targetURL = userDashboardServiceURL
+			handler = userDashboardServiceProxy
 		case strings.HasPrefix(path, "/api/student"):
-			targetURL = orderKitchenServiceURL
+			handler = orderKitchenServiceProxy
 		case strings.HasPrefix(path, "/api/chef"):
-			targetURL = orderKitchenServiceURL
+			handler = orderKitchenServiceProxy
 		case strings.HasPrefix(path, "/api/analytics"):
-			targetURL = aiAnalyticsServiceURL
+			handler = aiAnalyticsServiceProxy
 		case strings.HasPrefix(path, "/api/staff"):
-			targetURL = staffLoginServiceURL
+			handler = staffLoginServiceProxy
 		case strings.HasPrefix(path, "/api/manager/orders") || strings.HasPrefix(path, "/api/manager/menu") || strings.HasPrefix(path, "/api/manager/categories") || strings.HasPrefix(path, "/api/manager/uploads"):
-			targetURL = orderKitchenServiceURL
+			handler = orderKitchenServiceProxy
 		case strings.HasPrefix(path, "/api/manager"):
-			targetURL = managerDashboardServiceURL
+			handler = managerDashboardServiceProxy
 		default:
 			c.JSON(http.StatusNotFound, gin.H{
 				"error":   "Not Found",
@@ -112,8 +122,7 @@ func main() {
 			return
 		}
 
-		// Execute target reverse proxy handler
-		proxy.ReverseProxyHandler(targetURL)(c)
+		handler(c)
 	})
 
 	port := os.Getenv("PORT")

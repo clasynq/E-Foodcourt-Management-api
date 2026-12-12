@@ -1,0 +1,11 @@
+2026/12/10 10:13:57 API Gateway established Redis connection successfully.
+2026/12/10 10:13:57 [Gateway Config] User Auth Service -> http://localhost:8081
+2026/12/10 10:13:57 [Gateway Config] Wallet Service -> http://localhost:8082
+2026/12/10 10:13:57 [Gateway Config] Dining/IoT Service -> http://localhost:8083
+2026/12/10 10:13:57 [Gateway Config] Order/Kitchen Service -> http://localhost:8084
+2026/12/10 10:13:57 [Gateway Config] AI/Analytics Service -> http://localhost:8085
+2026/12/10 10:13:57 [Gateway Config] User Dashboard Service -> http://localhost:8088
+2026/12/10 10:13:57 [Gateway Config] Staff Login Service -> http://localhost:8086
+2026/12/10 10:13:57 [Gateway Config] Manager Dashboard Service -> http://localhost:8087
+2026/12/10 10:13:57 API Gateway running on port 8080...
+exit status 0xffffffff

@@ -43,6 +43,9 @@ type AuthService interface {
 	VerifyOTP(email string, otp string) (bool, error)
 	ForgotPassword(email string) error
 	ResetPassword(req model.ResetPasswordRequest) error
+	ListRegisteredStudents() ([]model.User, error)
+	FindUserByEmail(email string) (*model.User, error)
+	SyncCardUID(email string, cardUID string) error
 }
 
 type authService struct {
@@ -86,10 +89,8 @@ func (s *authService) Register(req model.SignupRequest) (*model.User, error) {
 		return nil, err
 	}
 
-	role := strings.ToUpper(strings.TrimSpace(req.Role))
-	if role != "CUSTOMER" && role != "VENDOR" && role != "ADMIN" {
-		role = "CUSTOMER"
-	}
+	// Public registration must never provision privileged accounts.
+	role := "CUSTOMER"
 
 	user := &model.User{
 		Name:     req.Name,
@@ -215,6 +216,8 @@ func (s *authService) generateToken(user *model.User) (string, error) {
 	claims := &model.Claims{
 		UserID: user.ID,
 		Role:   user.Role,
+		Email:  strings.ToLower(strings.TrimSpace(user.Email)),
+		Name:   user.Name,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(expirationTime),
 			IssuedAt:  jwt.NewNumericDate(time.Now()),
@@ -366,4 +369,25 @@ func (s *authService) ResetPassword(req model.ResetPasswordRequest) error {
 	s.rdb.Del(ctx, emailKey, idKey)
 
 	return nil
+}
+
+func (s *authService) ListRegisteredStudents() ([]model.User, error) {
+	return s.repo.ListCustomers()
+}
+
+func (s *authService) FindUserByEmail(email string) (*model.User, error) {
+	clean := strings.ToLower(strings.TrimSpace(email))
+	if clean == "" {
+		return nil, errors.New("email is required")
+	}
+	return s.repo.FindByEmail(clean)
+}
+
+func (s *authService) SyncCardUID(email string, cardUID string) error {
+	cleanEmail := strings.ToLower(strings.TrimSpace(email))
+	cleanUID := strings.ToUpper(strings.TrimSpace(cardUID))
+	if cleanEmail == "" || cleanUID == "" {
+		return errors.New("email and cardUid are required")
+	}
+	return s.repo.UpdateCardUIDByEmail(cleanEmail, cleanUID)
 }

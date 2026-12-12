@@ -35,6 +35,8 @@ type LoginRequest struct {
 type Claims struct {
 	UserID string `json:"user_id"`
 	Role   string `json:"role"`
+	Email  string `json:"email,omitempty"`
+	Name   string `json:"name,omitempty"`
 	jwt.RegisteredClaims
 }
 

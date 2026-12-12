@@ -59,6 +59,8 @@ func main() {
 		manager := api.Group("/manager")
 		{
 			manager.GET("/orders", hdl.GetActiveOrders)
+			manager.GET("/orders/cash-pending", handler.RequireCashStaff, hdl.GetCashPendingOrders)
+			manager.POST("/orders/:id/confirm-cash", handler.RequireCashStaff, hdl.ConfirmCashPayment)
 			manager.PUT("/orders/:id/status", hdl.UpdateOrderStatus)
 
 			// Menu Management CRUD Routes
@@ -77,6 +79,21 @@ func main() {
 			student.GET("/menu", menuHdl.ListStudentFoodItems)
 			student.POST("/orders", hdl.CreateOrder)
 			student.GET("/orders", hdl.GetStudentOrders)
+			student.POST("/orders/:id/init-payment", hdl.InitOrderPayment)
+			student.POST("/orders/:id/pay-cash", hdl.SelectCashPayment)
+			student.POST("/orders/:id/pay-online", hdl.PayOrderOnline)
+		}
+		chef := api.Group("/chef")
+		{
+			chef.GET("/orders", hdl.GetActiveOrders)
+			chef.PUT("/orders/:id/status", hdl.UpdateOrderStatus)
+		}
+		internal := api.Group("/internal")
+		{
+			internal.GET("/orders/overview", hdl.GetManagerOrdersOverview)
+			internal.GET("/orders/pending", hdl.GetPendingOrderForRFID)
+			internal.GET("/orders/:id", hdl.GetOrderForInternalRFID)
+			internal.POST("/orders/:id/mark-paid", handler.RequireWalletService, hdl.MarkOrderPaid)
 		}
 	}
 
@@ -92,4 +109,3 @@ func main() {
 		log.Fatalf("Server launch failed: %v", err)
 	}
 }
-

@@ -1,22 +1,22 @@
 package handler
 
 import (
-	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
-	"net/url"
 	"os"
 	"strings"
 	"time"
 	"wallet-service/internal/config"
 	"wallet-service/internal/model"
+	"wallet-service/internal/repository"
 	"wallet-service/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -56,6 +56,14 @@ func (h *WalletHandler) GetBalance(c *gin.Context) {
 	}
 
 	if err != nil {
+		if email != "" {
+			c.JSON(http.StatusOK, gin.H{
+				"studentId": "",
+				"email":     email,
+				"balance":   0.0,
+			})
+			return
+		}
 		c.JSON(http.StatusNotFound, gin.H{"error": "Wallet account not found", "details": err.Error()})
 		return
 	}
@@ -100,17 +108,23 @@ func (h *WalletHandler) NfcRecharge(c *gin.Context) {
 		return
 	}
 
-	student, record, err := h.srv.ProcessNfcRecharge(req)
+	student, record, alreadyProcessed, err := h.srv.ProcessNfcRecharge(req)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": err.Error()})
 		return
 	}
 
+	msg := "NFC Wallet Recharge successful!"
+	if alreadyProcessed {
+		msg = "Recharge already processed!"
+	}
+
 	c.JSON(http.StatusOK, gin.H{
-		"success":        true,
-		"message":        "NFC Wallet Recharge successful!",
-		"record":         record,
-		"updatedStudent": student,
+		"success":          true,
+		"alreadyProcessed": alreadyProcessed,
+		"message":          msg,
+		"record":           record,
+		"updatedStudent":   student,
 	})
 }
 
@@ -122,17 +136,23 @@ func (h *WalletHandler) ManualRecharge(c *gin.Context) {
 		return
 	}
 
-	student, record, err := h.srv.ProcessManualRecharge(req)
+	student, record, alreadyProcessed, err := h.srv.ProcessManualRecharge(req)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": err.Error()})
 		return
 	}
 
+	msg := "Manual Wallet Recharge successful!"
+	if alreadyProcessed {
+		msg = "Recharge already processed!"
+	}
+
 	c.JSON(http.StatusOK, gin.H{
-		"success":        true,
-		"message":        "Manual Wallet Recharge successful!",
-		"record":         record,
-		"updatedStudent": student,
+		"success":          true,
+		"alreadyProcessed": alreadyProcessed,
+		"message":          msg,
+		"record":           record,
+		"updatedStudent":   student,
 	})
 }
 
@@ -267,123 +287,74 @@ func (h *WalletHandler) OnlineRecharge(c *gin.Context) {
 	})
 }
 
-type RfidScanRequest struct {
-	DeviceID  string `json:"device_id"`
-	UID       string `json:"uid"`
-	Name      string `json:"name"`
-	StudentID string `json:"student_id"`
-}
-
-type Order struct {
-	ID          string    `json:"id"`
-	Customer    string    `json:"customer"`
-	Items       string    `json:"items"`
-	Total       float64   `json:"total"`
-	Status      string    `json:"status"`
-	CreatedAt   time.Time `json:"createdAt"`
-}
-
 func (h *WalletHandler) RfidScan(c *gin.Context) {
-	var req RfidScanRequest
+	var req model.RfidScanRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": err.Error()})
 		return
 	}
 
-	// 1. Look up student in database by student_id or name or rfid_card_id
-	var student model.StudentWalletAccount
-	err := config.DB.Where("student_id = ? OR rfid_card_id = ? OR LOWER(name) = ?", req.StudentID, req.UID, strings.ToLower(req.Name)).First(&student).Error
+	result, err := h.srv.ProcessRfidOrderPayment(c.Request.Context(), req)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"success": false, "error": "Student wallet account not found"})
+		var insErr *repository.InsufficientBalanceError
+		switch {
+		case errors.Is(err, repository.ErrWalletNotFound):
+			c.JSON(http.StatusNotFound, gin.H{"success": false, "error": "Student wallet account not found"})
+		case errors.Is(err, service.ErrPaymentNotInitialized):
+			c.JSON(http.StatusConflict, gin.H{"success": false, "error": "Initialize payment in My Orders before tapping your card."})
+		case errors.Is(err, service.ErrNoPendingOrder):
+			c.JSON(http.StatusConflict, gin.H{"success": false, "error": "No pending order. Place an order before tapping your card."})
+		case errors.Is(err, service.ErrInvalidOrderAmount):
+			c.JSON(http.StatusConflict, gin.H{"success": false, "error": "Invalid order amount. No payment was taken."})
+		case errors.Is(err, service.ErrOrderServiceDown):
+			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "error": "Order service unavailable. No payment was taken."})
+		case errors.Is(err, service.ErrOrderServiceBadStatus):
+			c.JSON(http.StatusBadGateway, gin.H{"success": false, "error": "Unable to retrieve orders. No payment was taken."})
+		case errors.As(err, &insErr):
+			c.JSON(http.StatusBadRequest, gin.H{
+				"success": false,
+				"error":   "Insufficient balance! Required: Rs." + formatAmount(insErr.Required) + ", Balance: Rs." + formatAmount(insErr.Available),
+			})
+		default:
+			c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": "Payment processing failed"})
+		}
 		return
 	}
 
-	// 2. Fetch student orders from order-kitchen-service
-	orderServiceURL := "http://localhost:8084"
-	client := &http.Client{Timeout: 3 * time.Second}
-	resp, err := client.Get(orderServiceURL + "/api/student/orders?customer=" + url.QueryEscape(student.Name))
-	
-	var pendingOrder *Order
-	if err == nil && resp.StatusCode == http.StatusOK {
-		defer resp.Body.Close()
-		var orders []Order
-		if jsonErr := json.NewDecoder(resp.Body).Decode(&orders); jsonErr == nil {
-			// Find the first order with status == "PENDING"
-			for _, o := range orders {
-				if strings.ToUpper(o.Status) == "PENDING" {
-					pendingOrder = &o
-					break
-				}
-			}
-		}
-	}
-
-	var chargeAmount float64
-	var foodName string
-	var orderID string
-
-	if pendingOrder != nil {
-		// Real Order Payment
-		chargeAmount = pendingOrder.Total
-		foodName = pendingOrder.Items
-		orderID = pendingOrder.ID
-		if foodName == "" {
-			foodName = "Canteen Food Combo"
-		}
-	} else {
-		// No pending order -> Perform a mock payment of 50.00 for testing/demo
-		chargeAmount = 50.00
-		foodName = "Chai & Samosa Combo"
-	}
-
-	// 3. Check Balance
-	if student.Balance < chargeAmount {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"success": false,
-			"error":   fmt.Sprintf("Insufficient balance! Required: Rs.%.2f, Balance: Rs.%.2f", chargeAmount, student.Balance),
+	if result.DeskScanOnly {
+		c.JSON(http.StatusOK, gin.H{
+			"success":  true,
+			"message":  "Card scanned at manager desk",
+			"deskScan": true,
+			"student":  result.Student.Name,
+			"amount":   0,
+			"balance":  result.Student.Balance,
+			"food":     "Wallet Desk Scan",
 		})
 		return
 	}
 
-	// 4. Deduct Balance
-	newBalance := student.Balance - chargeAmount
-	err = config.DB.Model(&student).Update("balance", newBalance).Error
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": "Database update failed"})
-		return
+	message := "Payment successful!"
+	if result.AlreadyPaid {
+		message = "Payment already recorded!"
 	}
-
-	// 5. If it was a real order, update its status to "PREPARING"
-	if orderID != "" {
-		statusPayload := map[string]string{"status": "PREPARING"}
-		payloadBytes, _ := json.Marshal(statusPayload)
-		reqUpdate, _ := http.NewRequest(http.MethodPut, orderServiceURL+"/api/manager/orders/"+orderID+"/status", bytes.NewBuffer(payloadBytes))
-		reqUpdate.Header.Set("Content-Type", "application/json")
-		respUpdate, errUpdate := client.Do(reqUpdate)
-		if errUpdate == nil {
-			respUpdate.Body.Close()
-		}
-	}
-
-	// 6. Save last payment details to Redis for the OLED check
-	lastPay := map[string]string{
-		"amount": fmt.Sprintf("%.2f", chargeAmount),
-		"food":   foodName,
-		"date":   time.Now().Format("2006-01-02"),
-		"time":   time.Now().Format("15:04:05"),
-	}
-	payBytes, _ := json.Marshal(lastPay)
-	ctx := context.Background()
-	config.RDB.Set(ctx, "rfid:last_payment:"+student.StudentID, payBytes, 24*time.Hour)
 
 	c.JSON(http.StatusOK, gin.H{
-		"success": true,
-		"message": "Payment successful!",
-		"student": student.Name,
-		"amount":  chargeAmount,
-		"balance": newBalance,
-		"food":    foodName,
+		"success":     true,
+		"message":     message,
+		"alreadyPaid": result.AlreadyPaid,
+		"orderId":     result.Payment.OrderID,
+		"paymentRef":  result.Payment.PaymentRef,
+		"orderSynced": result.Payment.OrderSynced,
+		"student":     result.Student.Name,
+		"amount":      result.Payment.Amount,
+		"balance":     result.Payment.NewBalance,
+		"food":        result.Payment.ItemsSummary,
 	})
+}
+
+func formatAmount(v float64) string {
+	return fmt.Sprintf("%.2f", v)
 }
 
 func (h *WalletHandler) GetLastPayment(c *gin.Context) {
@@ -416,3 +387,243 @@ func (h *WalletHandler) ListStudents(c *gin.Context) {
 	c.JSON(http.StatusOK, students)
 }
 
+func requireManagerRole(c *gin.Context) bool {
+	role := strings.ToUpper(strings.TrimSpace(c.GetHeader("X-User-Role")))
+	if role != "MANAGER" && role != "ADMIN" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Only authorized managers or admins can perform card linking"})
+		return false
+	}
+	return true
+}
+
+// GetMyWalletProfile returns read-only masked card link status for the authenticated student.
+func (h *WalletHandler) GetMyWalletProfile(c *gin.Context) {
+	email := strings.TrimSpace(c.GetHeader("X-User-Email"))
+	if email == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Authenticated user email is required"})
+		return
+	}
+
+	profile, err := h.srv.GetWalletProfileByEmail(c.Request.Context(), email)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch wallet profile"})
+		return
+	}
+	c.JSON(http.StatusOK, profile)
+}
+
+// LinkCard binds a physical student code / RFID card to a registered student account (MANAGER/ADMIN only).
+func (h *WalletHandler) LinkCard(c *gin.Context) {
+	if !requireManagerRole(c) {
+		return
+	}
+
+	var req model.LinkCardRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	account, err := h.srv.LinkCard(c.Request.Context(), req)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrRegisteredUserNotFound):
+			c.JSON(http.StatusNotFound, gin.H{"success": false, "error": "No registered student account found for this email"})
+		case errors.Is(err, repository.ErrCardAlreadyClaimed):
+			c.JSON(http.StatusConflict, gin.H{"success": false, "error": "This Student Code / RFID card is already linked to another student"})
+		case errors.Is(err, repository.ErrStudentAlreadyLinked):
+			c.JSON(http.StatusConflict, gin.H{"success": false, "error": "This student already has a different card linked. Enable Replace Existing Card to overwrite."})
+		case errors.Is(err, service.ErrUserServiceDown):
+			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "error": "User verification service unavailable"})
+		default:
+			c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": "Failed to link card: " + err.Error()})
+		}
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "Student RFID card linked successfully!",
+		"student": account,
+	})
+}
+
+// ListRegisteredStudents returns registered students merged with wallet card link status (MANAGER/ADMIN only).
+func (h *WalletHandler) ListRegisteredStudents(c *gin.Context) {
+	if !requireManagerRole(c) {
+		return
+	}
+
+	list, err := h.srv.ListRegisteredStudentsWithWallet(c.Request.Context())
+	if err != nil {
+		if errors.Is(err, service.ErrUserServiceDown) {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "User service unavailable"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to load registered students"})
+		return
+	}
+	c.JSON(http.StatusOK, list)
+}
+
+// GetLinkCapture returns the most recent unlinked RFID tap captured by the terminal (MANAGER/ADMIN only).
+func (h *WalletHandler) GetLinkCapture(c *gin.Context) {
+	if !requireManagerRole(c) {
+		return
+	}
+
+	tap, err := h.srv.GetLatestCapturedTap(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "No recent unlinked card tap captured. Tap the student's card on the reader first."})
+		return
+	}
+	c.JSON(http.StatusOK, tap)
+}
+
+// GetLatestLiveTap returns the latest hardware RFID tap event for polling fallback (MANAGER/ADMIN only).
+func (h *WalletHandler) GetLatestLiveTap(c *gin.Context) {
+	if !requireManagerRole(c) {
+		return
+	}
+
+	evt, err := h.srv.GetLatestLiveTap(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "No recent card tap"})
+		return
+	}
+	c.JSON(http.StatusOK, evt)
+}
+
+// ArmOrderRfid initializes RFID box payment for a specific student order from My Orders.
+func (h *WalletHandler) ArmOrderRfid(c *gin.Context) {
+	email := strings.TrimSpace(c.GetHeader("X-User-Email"))
+	if email == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "error": "Authenticated student email is required"})
+		return
+	}
+
+	var req model.ArmOrderRfidRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "error": err.Error()})
+		return
+	}
+
+	res, err := h.srv.ArmOrderForRfid(c.Request.Context(), email, req.OrderID)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrNoPendingOrder):
+			c.JSON(http.StatusNotFound, gin.H{"success": false, "error": "Order not found or already paid"})
+		case errors.Is(err, service.ErrInvalidOrderAmount):
+			c.JSON(http.StatusConflict, gin.H{"success": false, "error": err.Error()})
+		case errors.Is(err, service.ErrOrderServiceDown):
+			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "error": err.Error()})
+		default:
+			c.JSON(http.StatusInternalServerError, gin.H{"success": false, "error": "Failed to initialize card payment"})
+		}
+		return
+	}
+	c.JSON(http.StatusOK, res)
+}
+
+// DisarmOrderRfid clears any waiting RFID card payment intent when the student cancels/switches methods.
+func (h *WalletHandler) DisarmOrderRfid(c *gin.Context) {
+	email := strings.TrimSpace(c.GetHeader("X-User-Email"))
+	if email == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "error": "Authenticated student email is required"})
+		return
+	}
+	_ = h.srv.DisarmOrderForRfid(c.Request.Context(), email)
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+// GetDeskListenMode reports whether the recharge desk scan lock is currently active.
+func (h *WalletHandler) GetDeskListenMode(c *gin.Context) {
+	if !requireManagerRole(c) {
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"enabled": h.srv.IsDeskListenMode(c.Request.Context())})
+}
+
+// SetDeskListenMode toggles desk recharge scan lock so tapping at the desk doesn't pay pending orders.
+func (h *WalletHandler) SetDeskListenMode(c *gin.Context) {
+	if !requireManagerRole(c) {
+		return
+	}
+	var req struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if err := h.srv.SetDeskListenMode(c.Request.Context(), req.Enabled); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update desk scan mode"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"enabled": req.Enabled})
+}
+
+// StreamRfidTaps streams live hardware RFID card taps over Server-Sent Events (MANAGER/ADMIN only).
+func (h *WalletHandler) StreamRfidTaps(c *gin.Context) {
+	if !requireManagerRole(c) {
+		return
+	}
+
+	c.Writer.Header().Set("Content-Type", "text/event-stream")
+	c.Writer.Header().Set("Cache-Control", "no-cache")
+	c.Writer.Header().Set("Connection", "keep-alive")
+	c.Writer.Header().Set("X-Accel-Buffering", "no")
+
+	ch, unsubscribe := h.srv.SubscribeRfidTaps()
+	defer unsubscribe()
+
+	flusher, canFlush := c.Writer.(http.Flusher)
+	_, _ = c.Writer.Write([]byte(": connected\n\n"))
+	if canFlush {
+		flusher.Flush()
+	}
+
+	heartbeat := time.NewTicker(15 * time.Second)
+	defer heartbeat.Stop()
+
+	ctx := c.Request.Context()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case evt, ok := <-ch:
+			if !ok {
+				return
+			}
+			data, err := json.Marshal(evt)
+			if err != nil {
+				continue
+			}
+			_, _ = c.Writer.Write([]byte("event: rfid_tap\ndata: "))
+			_, _ = c.Writer.Write(data)
+			_, _ = c.Writer.Write([]byte("\n\n"))
+			if canFlush {
+				flusher.Flush()
+			}
+		case <-heartbeat.C:
+			_, _ = c.Writer.Write([]byte(": keepalive\n\n"))
+			if canFlush {
+				flusher.Flush()
+			}
+		}
+	}
+}
+
+func (h *WalletHandler) GetMyTransactions(c *gin.Context) {
+	email := strings.TrimSpace(c.GetHeader("X-User-Email"))
+	if email == "" {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Authenticated user email is required"})
+		return
+	}
+	rows, err := h.srv.RecentTransactions(c.Request.Context(), email)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Unable to fetch wallet transactions"})
+		return
+	}
+	c.JSON(http.StatusOK, rows)
+}

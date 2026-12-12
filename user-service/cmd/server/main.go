@@ -48,6 +48,13 @@ func main() {
 		authRoutes.POST("/reset-password", authHandler.ResetPassword)
 	}
 
+	internalRoutes := r.Group("/api/internal/users")
+	{
+		internalRoutes.GET("/students", authHandler.ListRegisteredStudents)
+		internalRoutes.GET("/lookup", authHandler.LookupUserByEmail)
+		internalRoutes.PUT("/card-uid", authHandler.SyncCardUID)
+	}
+
 	// 6. Start the web server
 	log.Printf("User Service is running on port %s...", port)
 	if err := r.Run(":" + port); err != nil {

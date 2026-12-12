@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"net/url"
 	"time"
 	"user-dashboard/internal/model"
 	"user-dashboard/internal/repository"
@@ -29,7 +28,7 @@ func (s *DashboardService) GetOverview(ctx context.Context, userID string, custo
 	balanceStr := s.fetchWalletBalance(userEmail)
 
 	// 2. Fetch orders from order-kitchen-service
-	orders, err := s.fetchStudentOrders(customerName)
+	orders, err := s.fetchStudentOrders(userID, userEmail)
 	if err != nil {
 		log.Printf("[Warning] Failed to fetch orders from order-kitchen-service: %v. Using mock orders.", err)
 		orders = s.getMockRecentOrders()
@@ -126,10 +125,19 @@ func (s *DashboardService) fetchWalletBalance(email string) string {
 	return "2,450"
 }
 
-func (s *DashboardService) fetchStudentOrders(customerName string) ([]orderKitchenOrder, error) {
+func (s *DashboardService) fetchStudentOrders(userID, userEmail string) ([]orderKitchenOrder, error) {
 	client := &http.Client{Timeout: 1 * time.Second}
-	urlEncoded := url.QueryEscape(customerName)
-	resp, err := client.Get(fmt.Sprintf("http://localhost:8084/api/student/orders?customer=%s", urlEncoded))
+	req, err := http.NewRequest(http.MethodGet, "http://localhost:8084/api/student/orders", nil)
+	if err != nil {
+		return nil, err
+	}
+	if userID != "" {
+		req.Header.Set("X-User-Id", userID)
+	}
+	if userEmail != "" {
+		req.Header.Set("X-User-Email", userEmail)
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}

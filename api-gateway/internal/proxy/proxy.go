@@ -17,6 +17,8 @@ func ReverseProxyHandler(targetURL string) gin.HandlerFunc {
 	}
 
 	proxy := httputil.NewSingleHostReverseProxy(url)
+	// Flush immediately so Server-Sent Events (SSE) stream in real time without buffering.
+	proxy.FlushInterval = -1
 
 	// Customize HTTP request director
 	originalDirector := proxy.Director

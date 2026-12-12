@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"os"
+	"time"
 	"wallet-service/internal/config"
 	"wallet-service/internal/handler"
 	"wallet-service/internal/repository"
@@ -25,7 +27,8 @@ func main() {
 
 	// Dependency Injection
 	repo := repository.NewWalletRepository(config.DB)
-	srv := service.NewWalletService(repo)
+	srv := service.NewWalletService(repo, service.WithRedis(config.RDB))
+	srv.StartOrderSyncWorker(context.Background(), 10*time.Second)
 	hdl := handler.NewWalletHandler(srv)
 
 	// Create Gin router
@@ -48,12 +51,23 @@ func main() {
 	// Routing setup
 	api := r.Group("/api/wallet")
 	{
+		api.GET("/me", hdl.GetMyWalletProfile)
+		api.GET("/me/transactions", hdl.GetMyTransactions)
 		api.GET("/balance", hdl.GetBalance)
 		api.GET("/student", hdl.GetStudent)
 		api.GET("/students", hdl.ListStudents)
+		api.GET("/registered-students", hdl.ListRegisteredStudents)
+		api.GET("/rfid/link-capture", hdl.GetLinkCapture)
+		api.GET("/rfid/latest-tap", hdl.GetLatestLiveTap)
+		api.GET("/rfid/stream", hdl.StreamRfidTaps)
+		api.GET("/rfid/desk-mode", hdl.GetDeskListenMode)
+		api.POST("/rfid/desk-mode", hdl.SetDeskListenMode)
+		api.POST("/rfid/arm-order", hdl.ArmOrderRfid)
+		api.DELETE("/rfid/arm-order", hdl.DisarmOrderRfid)
 		api.GET("/history", hdl.GetHistory)
 		api.GET("/summary", hdl.GetSummary)
 
+		api.POST("/link-card", hdl.LinkCard)
 		api.POST("/recharge/nfc", hdl.NfcRecharge)
 		api.POST("/recharge/manual", hdl.ManualRecharge)
 		api.POST("/recharge/online", hdl.OnlineRecharge)

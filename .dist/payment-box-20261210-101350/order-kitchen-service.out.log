@@ -1,0 +1,26 @@
+[GIN-debug] [WARNING] Creating an Engine instance with the Logger and Recovery middleware already attached.
+
+[GIN-debug] [WARNING] Running in "debug" mode. Switch to "release" mode in production.
+ - using env:	export GIN_MODE=release
+ - using code:	gin.SetMode(gin.ReleaseMode)
+
+[GIN-debug] GET    /api/manager/uploads/*filepath --> github.com/gin-gonic/gin.(*RouterGroup).createStaticHandler.func1 (4 handlers)
+[GIN-debug] HEAD   /api/manager/uploads/*filepath --> github.com/gin-gonic/gin.(*RouterGroup).createStaticHandler.func1 (4 handlers)
+[GIN-debug] GET    /api/manager/orders       --> order-kitchen-service/internal/handler.(*OrderHandler).GetActiveOrders-fm (4 handlers)
+[GIN-debug] PUT    /api/manager/orders/:id/status --> order-kitchen-service/internal/handler.(*OrderHandler).UpdateOrderStatus-fm (4 handlers)
+[GIN-debug] GET    /api/manager/menu         --> order-kitchen-service/internal/handler.(*MenuHandler).ListFoodItems-fm (4 handlers)
+[GIN-debug] GET    /api/manager/categories   --> order-kitchen-service/internal/handler.(*MenuHandler).ListCategories-fm (4 handlers)
+[GIN-debug] POST   /api/manager/menu         --> order-kitchen-service/internal/handler.(*MenuHandler).CreateFoodItem-fm (4 handlers)
+[GIN-debug] PUT    /api/manager/menu/:id     --> order-kitchen-service/internal/handler.(*MenuHandler).UpdateFoodItem-fm (4 handlers)
+[GIN-debug] DELETE /api/manager/menu/:id     --> order-kitchen-service/internal/handler.(*MenuHandler).DeleteFoodItem-fm (4 handlers)
+[GIN-debug] PUT    /api/manager/menu/:id/availability --> order-kitchen-service/internal/handler.(*MenuHandler).ToggleAvailability-fm (4 handlers)
+[GIN-debug] PUT    /api/manager/menu/:id/stock --> order-kitchen-service/internal/handler.(*MenuHandler).UpdateStock-fm (4 handlers)
+[GIN-debug] PUT    /api/manager/menu/:id/prep --> order-kitchen-service/internal/handler.(*MenuHandler).UpdatePrep-fm (4 handlers)
+[GIN-debug] PUT    /api/manager/menu/:id/live --> order-kitchen-service/internal/handler.(*MenuHandler).ToggleLiveToday-fm (4 handlers)
+[GIN-debug] GET    /api/student/menu         --> order-kitchen-service/internal/handler.(*MenuHandler).ListStudentFoodItems-fm (4 handlers)
+[GIN-debug] POST   /api/student/orders       --> order-kitchen-service/internal/handler.(*OrderHandler).CreateOrder-fm (4 handlers)
+[GIN-debug] GET    /api/student/orders       --> order-kitchen-service/internal/handler.(*OrderHandler).GetStudentOrders-fm (4 handlers)
+[GIN-debug] [WARNING] You trusted all proxies, this is NOT safe. We recommend you to set a value.
+Please check https://github.com/gin-gonic/gin/blob/master/docs/doc.md#dont-trust-all-proxies for details.
+[GIN-debug] Listening and serving HTTP on :8084
+[GIN] 2026/12/10 - 10:14:06 | 200 |  23.26ms |       127.0.0.1 | GET      "/api/student/menu"

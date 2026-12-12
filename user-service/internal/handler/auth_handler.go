@@ -174,3 +174,45 @@ func (h *AuthHandler) ResetPassword(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "Password reset successfully"})
 }
+
+// ListRegisteredStudents returns registered CUSTOMER profiles for internal service-to-service sync.
+func (h *AuthHandler) ListRegisteredStudents(c *gin.Context) {
+	users, err := h.svc.ListRegisteredStudents()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch registered students"})
+		return
+	}
+	c.JSON(http.StatusOK, users)
+}
+
+// LookupUserByEmail returns a single user by email for internal service-to-service verification.
+func (h *AuthHandler) LookupUserByEmail(c *gin.Context) {
+	email := c.Query("email")
+	if email == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "email query parameter is required"})
+		return
+	}
+	user, err := h.svc.FindUserByEmail(email)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
+		return
+	}
+	c.JSON(http.StatusOK, user)
+}
+
+// SyncCardUID updates card_uid on a user record after manager verification in wallet-service.
+func (h *AuthHandler) SyncCardUID(c *gin.Context) {
+	var req struct {
+		Email   string `json:"email" binding:"required,email"`
+		CardUID string `json:"cardUid" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if err := h.svc.SyncCardUID(req.Email, req.CardUID); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to sync card UID"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "Card UID synced"})
+}

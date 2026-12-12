@@ -86,7 +86,7 @@ func (h *MenuHandler) UpdateStock(c *gin.Context) {
 	}
 
 	ctx := c.Request.Context()
-	err := h.srv.UpdateStock(ctx, id, req.Stock)
+	err := h.srv.UpdateStock(ctx, id, *req.Stock)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update stock", "details": err.Error()})
 		return

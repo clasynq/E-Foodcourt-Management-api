@@ -11,6 +11,8 @@ type UserRepository interface {
 	Create(user *model.User) error
 	FindByEmail(email string) (*model.User, error)
 	Update(use *model.User) error
+	ListCustomers() ([]model.User, error)
+	UpdateCardUIDByEmail(email string, cardUID string) error
 }
 
 type userRepository struct {
@@ -40,4 +42,18 @@ func (r *userRepository) FindByEmail(email string) (*model.User, error) {
 // Update an existing user record in the DB
 func (r *userRepository) Update(user *model.User) error {
 	return r.db.Save(user).Error
+}
+
+// ListCustomers returns all registered CUSTOMER accounts ordered newest first.
+func (r *userRepository) ListCustomers() ([]model.User, error) {
+	var users []model.User
+	err := r.db.Where("UPPER(role) = ?", "CUSTOMER").Order("created_at desc").Find(&users).Error
+	return users, err
+}
+
+// UpdateCardUIDByEmail stores the manager-verified RFID/student card code on the user record.
+func (r *userRepository) UpdateCardUIDByEmail(email string, cardUID string) error {
+	return r.db.Model(&model.User{}).
+		Where("LOWER(email) = ?", email).
+		Update("card_uid", cardUID).Error
 }

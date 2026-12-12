@@ -1,0 +1,22 @@
+[GIN-debug] [WARNING] Creating an Engine instance with the Logger and Recovery middleware already attached.
+
+[GIN-debug] [WARNING] Running in "debug" mode. Switch to "release" mode in production.
+ - using env:	export GIN_MODE=release
+ - using code:	gin.SetMode(gin.ReleaseMode)
+
+[GIN-debug] GET    /api/wallet/balance       --> wallet-service/internal/handler.(*WalletHandler).GetBalance-fm (4 handlers)
+[GIN-debug] GET    /api/wallet/student       --> wallet-service/internal/handler.(*WalletHandler).GetStudent-fm (4 handlers)
+[GIN-debug] GET    /api/wallet/students      --> wallet-service/internal/handler.(*WalletHandler).ListStudents-fm (4 handlers)
+[GIN-debug] GET    /api/wallet/history       --> wallet-service/internal/handler.(*WalletHandler).GetHistory-fm (4 handlers)
+[GIN-debug] GET    /api/wallet/summary       --> wallet-service/internal/handler.(*WalletHandler).GetSummary-fm (4 handlers)
+[GIN-debug] POST   /api/wallet/recharge/nfc  --> wallet-service/internal/handler.(*WalletHandler).NfcRecharge-fm (4 handlers)
+[GIN-debug] POST   /api/wallet/recharge/manual --> wallet-service/internal/handler.(*WalletHandler).ManualRecharge-fm (4 handlers)
+[GIN-debug] POST   /api/wallet/recharge/online --> wallet-service/internal/handler.(*WalletHandler).OnlineRecharge-fm (4 handlers)
+[GIN-debug] POST   /api/wallet/deduct        --> wallet-service/internal/handler.(*WalletHandler).DeductBalance-fm (4 handlers)
+[GIN-debug] POST   /api/wallet/webhook/razorpay --> wallet-service/internal/handler.(*WalletHandler).RazorpayWebhook-fm (4 handlers)
+[GIN-debug] POST   /api/rfid/scan            --> wallet-service/internal/handler.(*WalletHandler).RfidScan-fm (4 handlers)
+[GIN-debug] GET    /api/rfid/last-payment    --> wallet-service/internal/handler.(*WalletHandler).GetLastPayment-fm (4 handlers)
+[GIN-debug] [WARNING] You trusted all proxies, this is NOT safe. We recommend you to set a value.
+Please check https://github.com/gin-gonic/gin/blob/master/docs/doc.md#dont-trust-all-proxies for details.
+[GIN-debug] Listening and serving HTTP on :8082
+[GIN] 2026/12/10 - 10:14:05 | 400 |  559.5µs |       127.0.0.1 | GET      "/api/rfid/last-payment"

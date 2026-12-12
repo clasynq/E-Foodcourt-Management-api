@@ -12,20 +12,44 @@ type Order struct {
 	// ID holds the unique order identifier (e.g. "DS-20260724-0012")
 	ID string `gorm:"primaryKey;type:varchar(50)" json:"id"`
 
+	// UserID holds the authenticated user's UUID from user-service
+	UserID string `gorm:"type:varchar(100);index;uniqueIndex:idx_orders_user_checkout,where:checkout_id <> ''" json:"userId"`
+
+	// CustomerEmail holds the authenticated student's email for cross-service wallet matching
+	CustomerEmail string `gorm:"type:varchar(255);index" json:"customerEmail"`
+
 	// CustomerName holds the name of the student who placed the order
 	CustomerName string `gorm:"type:varchar(100);not null" json:"customer"`
+
+	// CheckoutID provides per-user idempotency for retried checkout requests
+	CheckoutID string `gorm:"type:varchar(100);uniqueIndex:idx_orders_user_checkout,where:checkout_id <> ''" json:"checkoutId,omitempty"`
 
 	// Items stores a comma-separated text list of food items ordered (e.g. "Biryani, Soda")
 	Items string `gorm:"type:text" json:"items"`
 
+	// ItemsJSON stores structured line items (foodId, name, quantity, unitPrice) for stock/audit
+	ItemsJSON string `gorm:"type:text" json:"-"`
+
 	// ItemsCount holds the count of items in the order
 	ItemsCount int `gorm:"not null" json:"itemsCount"`
 
-	// TotalAmount represents the price of the order in INR
+	// TotalAmount represents the authoritative server-calculated price of the order in INR
 	TotalAmount float64 `gorm:"type:decimal(10,2);not null" json:"total"`
 
-	// Status tracks the order stage: PENDING, PREPARING, CONFIRMED, READY, COMPLETED, CANCELLED
+	// Status tracks the order stage: PENDING, CONFIRMED, PREPARING, READY, COMPLETED, CANCELLED
 	Status string `gorm:"type:varchar(50);not null" json:"status"`
+
+	// PaymentStatus tracks payment lifecycle: UNPAID, CASH_PENDING, or PAID
+	PaymentStatus string `gorm:"type:varchar(30);not null;default:'UNPAID'" json:"paymentStatus"`
+
+	// PaymentMethod records how payment was made: CASH, CARD, or RAZORPAY
+	PaymentMethod string `gorm:"type:varchar(30)" json:"paymentMethod,omitempty"`
+
+	// PaymentRef stores the unique wallet payment reference once paid
+	PaymentRef string `gorm:"type:varchar(100)" json:"paymentRef,omitempty"`
+
+	// PaidAt stores the timestamp when payment was confirmed
+	PaidAt *time.Time `json:"paidAt,omitempty"`
 
 	// Priority represents order urgency: "normal" or "rush"
 	Priority string `gorm:"type:varchar(20);not null" json:"priority"`
@@ -35,6 +59,14 @@ type Order struct {
 
 	// CreatedAt marks when the order was placed
 	CreatedAt time.Time `json:"createdAt"`
+}
+
+// OrderLineItem stores a validated, server-priced item within an order
+type OrderLineItem struct {
+	FoodID    string  `json:"foodId"`
+	Name      string  `json:"name"`
+	Quantity  int     `json:"quantity"`
+	UnitPrice float64 `json:"unitPrice"`
 }
 
 // FoodCategory represents a GORM table schema for a food category
@@ -180,7 +212,7 @@ func (f *FoodItem) ToResponse(categoryName string) FoodItemResponse {
 			Fat:      f.NutritionFat,
 			Fiber:    f.NutritionFiber,
 		},
-		CreatedAt:       f.CreatedAt.Format(time.RFC3339),
+		CreatedAt: f.CreatedAt.Format(time.RFC3339),
 	}
 }
 
@@ -214,17 +246,71 @@ type CreateFoodItemRequest struct {
 }
 
 type UpdateStockRequest struct {
-	Stock int `json:"stock" binding:"required,min=0"`
+	Stock *int `json:"stock" binding:"required,min=0"`
 }
 
 type UpdateAvailabilityRequest struct {
 	IsAvailable bool `json:"isAvailable"`
 }
 
+type CreateOrderItemRequest struct {
+	FoodID   string `json:"foodId" binding:"required"`
+	Quantity int    `json:"quantity" binding:"required,min=1"`
+}
+
 type CreateOrderRequest struct {
-	CustomerName string  `json:"customer" binding:"required"`
-	Items        string  `json:"items" binding:"required"`
-	ItemsCount   int     `json:"itemsCount" binding:"required,min=1"`
-	TotalAmount  float64 `json:"total" binding:"required,gt=0"`
-	Priority     string  `json:"priority"`
+	Items      []CreateOrderItemRequest `json:"items" binding:"required,min=1,dive"`
+	CheckoutID string                   `json:"checkoutId" binding:"required"`
+	Priority   string                   `json:"priority"`
+}
+
+type MarkOrderPaidRequest struct {
+	PaymentRef    string  `json:"paymentRef" binding:"required"`
+	PaymentMethod string  `json:"paymentMethod"`
+	Amount        float64 `json:"amount"`
+}
+
+type PayOrderOnlineRequest struct {
+	PaymentID string `json:"paymentId" binding:"required"`
+}
+
+type OrderPaymentBreakdown struct {
+	OrderID       string          `json:"orderId"`
+	Items         string          `json:"items"`
+	ItemsCount    int             `json:"itemsCount"`
+	LineItems     []OrderLineItem `json:"lineItems"`
+	Subtotal      float64         `json:"subtotal"`
+	Tax           float64         `json:"tax"`
+	Total         float64         `json:"total"`
+	Status        string          `json:"status"`
+	PaymentStatus string          `json:"paymentStatus"`
+	PaymentMethod string          `json:"paymentMethod,omitempty"`
+}
+
+// ManagerOrderOverviewItem summarizes a live/pending order for manager-dashboard.
+type ManagerOrderOverviewItem struct {
+	ID            string    `json:"id"`
+	Customer      string    `json:"customer"`
+	Items         int       `json:"items"`
+	ItemsSummary  string    `json:"itemsSummary"`
+	Total         float64   `json:"total"`
+	Status        string    `json:"status"`
+	PaymentStatus string    `json:"paymentStatus"`
+	PaymentMethod string    `json:"paymentMethod,omitempty"`
+	Priority      string    `json:"priority"`
+	PrepTime      int       `json:"prepTime"`
+	CreatedAt     time.Time `json:"createdAt"`
+}
+
+// ManagerOrdersOverviewResponse aggregates real order & low-stock food stats for manager-dashboard.
+type ManagerOrdersOverviewResponse struct {
+	TodayOrders       int64                      `json:"todayOrders"`
+	TodayAllOrders    int64                      `json:"todayAllOrders"`
+	TodayRevenue      float64                    `json:"todayRevenue"`
+	TodayAvgPrep      float64                    `json:"todayAvgPrep"`
+	YesterdayOrders   int64                      `json:"yesterdayOrders"`
+	YesterdayRevenue  float64                    `json:"yesterdayRevenue"`
+	YesterdayAvgPrep  float64                    `json:"yesterdayAvgPrep"`
+	PendingOrders     []ManagerOrderOverviewItem `json:"pendingOrders"`
+	LowStockFoodNames []string                   `json:"lowStockFoodNames"`
 }

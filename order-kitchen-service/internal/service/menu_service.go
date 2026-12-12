@@ -253,7 +253,7 @@ func (s *MenuService) UpdatePrep(ctx context.Context, id string, updates map[str
 				newStock = 0
 			}
 			updates["stock_count"] = newStock
-			updates["is_available"] = newStock > 0 && cooked < target
+			updates["is_available"] = newStock > 0
 		}
 	}
 	return s.repo.UpdateFoodItem(id, updates)
